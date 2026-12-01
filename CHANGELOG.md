@@ -2,6 +2,18 @@
 
 What changed in each release, newest first. Security fixes say what was wrong and who could have used it.
 
+## 0.7.0
+
+A feature release with faster settings pages and one fix for Compose files. Nothing stored changes, so no data needs copying first.
+
+### API
+- **Variable names may contain dots.** Services such as Elasticsearch configure themselves with names like `cluster.name` and `xpack.security.enabled`. Compose files with them used to be refused ("Invalid variable name") and now import. The rule is otherwise unchanged: a name starts with a letter or underscore, and dots only separate parts of the name.
+
+### Console
+- **Settings pages open at once.** Every page under Settings shows its navigation and a placeholder straight away while its data loads, instead of waiting for the page to be ready.
+- **The dashboard loads its data together.** The app list, groups and update notice are read at the same time, so pages under the dashboard wait for the slowest read rather than all three in turn.
+- **Copy the server's IP.** The Servers page has a Copy button next to each machine's IP address.
+
 ## 0.6.2
 
 A fix release. Nothing stored changes, so no data needs copying first.

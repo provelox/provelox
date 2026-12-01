@@ -24,7 +24,13 @@ const containerPath = z
   .refine((p) => !p.split('/').includes('..'), 'The path cannot contain ..');
 
 export const envVar = z.object({
-  key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Invalid variable name'),
+  // Dots are allowed: many services configure themselves with them (Elasticsearch: cluster.name, xpack.security.enabled)
+  key: z
+    .string()
+    .regex(
+      /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/,
+      'Invalid variable name',
+    ),
   value: z.string().max(10_000),
 });
 

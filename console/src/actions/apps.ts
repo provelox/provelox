@@ -180,7 +180,10 @@ const patchSchema = z
         z.object({
           key: z
             .string()
-            .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Invalid variable name'),
+            .regex(
+              /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/,
+              'Invalid variable name',
+            ),
           value: z.string().max(10_000),
         }),
       )

@@ -39,7 +39,7 @@ import { formatEnv, mergeEnv, parseEnv, type ParseProblem } from '@/lib/dotenv';
 import { useUpdateApp } from '../use-update-app';
 
 type Row = { key: string; value: string };
-const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/;
 
 export function EnvEditor({
   appName,

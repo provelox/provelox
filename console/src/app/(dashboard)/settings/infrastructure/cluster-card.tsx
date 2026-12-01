@@ -67,11 +67,23 @@ type Change = {
 const workloadText = (n: ClusterNode) =>
   n.workloads.map((w) => (w.count > 1 ? `${w.name} ×${w.count}` : w.name));
 
-function Field({ label, value }: { label: string; value: string }) {
+function Field({
+  label,
+  value,
+  copy,
+}: {
+  label: string;
+  value: string;
+  /** Adds a button that copies the value (for an address someone will paste elsewhere) */
+  copy?: boolean;
+}) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="truncate text-sm">{value || '—'}</dd>
+      <dd className="flex min-w-0 items-center gap-2 text-sm">
+        <span className="truncate">{value || '—'}</span>
+        {copy && value && <CopyButton value={value} label="Copy" />}
+      </dd>
     </div>
   );
 }
@@ -687,7 +699,7 @@ export function ClusterCard({
               )}
               <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                 <Field label="Type" value={ROLE[n.role]} />
-                <Field label="IP" value={n.address} />
+                <Field label="IP" value={n.address} copy />
                 <Field label="RAM" value={formatMachineRam(n.memoryBytes)} />
                 <Field
                   label="CPU"

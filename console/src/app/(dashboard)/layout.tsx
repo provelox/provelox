@@ -19,22 +19,26 @@ export default async function DashboardLayout({
   // and an expired session redirects to /login instead of rendering a broken page.
   const session = await getSession();
   if (!session) redirect('/login');
-  // The first call also notices a dead token (password changed, API reinstalled): sign out cleanly
+  // The three reads are independent, so they run together: the page waits for the slowest, not for each in turn.
+  // The app list comes first in the call and notices a dead token (password changed, API reinstalled): sign out cleanly
   let loaded;
+  let groups;
+  let release;
   try {
-    loaded = await getApps();
+    [loaded, groups, release] = await Promise.all([
+      getApps(),
+      // Collection names feed the command palette; without them it just lists apps
+      withSessionOr(loadGroups, { groups: [] }),
+      // An optional extra, answered from the API's memory: a failure only means no notice
+      withSessionOr((token) => loadRelease(token, false), null),
+    ]);
   } catch (e) {
     // Not answering is what an update or a restart looks like: wait for it rather than show an error
     if (isApiDown(e)) return <WaitingScreen />;
     throw e;
   }
   const { appDefinitions, version } = loaded;
-  // Collection names feed the command palette; without them it just lists apps
-  const groups = await withSessionOr(loadGroups, { groups: [] });
-  // An optional extra, answered from the API's memory: a failure only means no notice
-  const update = noticeOf(
-    await withSessionOr((token) => loadRelease(token, false), null),
-  );
+  const update = noticeOf(release);
   const apps = appDefinitions
     .map((a) => ({
       name: a.appName,

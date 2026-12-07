@@ -2,7 +2,9 @@
 
 What changed in each release, newest first. Security fixes say what was wrong and who could have used it.
 
-## Unreleased
+## 0.7.1
+
+A fix release. Nothing stored changes, so no data needs copying first.
 
 ### API
 - **Secrets survive a project update.** An app in a compose project lost its secrets (set in its Secrets tab) when the project's file was updated or the service was renamed. The app then failed to start, because its secret file was gone. They are now kept.

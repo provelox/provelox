@@ -139,6 +139,8 @@ const KEEP_FROM_EXISTING = [
   'sso',
   'errorPages',
   'placement',
+  // Set in the app's Secrets tab, never in the file: a file cannot name them, so a redeploy must not drop them
+  'secrets',
 ] as const;
 
 @Injectable()

@@ -3,6 +3,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../common/errors';
+import { LABEL_APP } from '../common/naming';
 import { makeStack } from '../test-utils';
 
 const FILE = `
@@ -155,6 +156,30 @@ services:
       exposed: true,
       domains: [{ host: 'shop.org', ssl: false }],
     });
+  });
+
+  it('keeps the secrets an app was given when the file is redeployed', async () => {
+    const { projects, apps, docker } = makeStack();
+    await projects.deploy('shop', input());
+    await docker.ensureSecret('pvx-shop-web-key', 'v1', {
+      [LABEL_APP]: 'shop-web',
+    });
+    const secret = {
+      name: 'SUPER_SECRET',
+      dockerName: 'pvx-shop-web-key',
+      id: 'sec-pvx-shop-web-key',
+      createdAt: new Date().toISOString(),
+    };
+    await apps.mutate('shop-web', async (c) => ({
+      ...c,
+      secrets: [secret],
+    }));
+    await projects.deploy(
+      'shop',
+      input(FILE.replace('acme/web:1', 'acme/web:2')),
+    );
+    expect(apps.getDefinition('shop-web')?.secrets).toEqual([secret]);
+    expect(docker.secrets.has('pvx-shop-web-key')).toBe(true);
   });
 
   it('refuses to change whether a service keeps data', async () => {

@@ -25,6 +25,8 @@ export const ADOPT_KEEP = [
   'cdn',
   'sso',
   'errorPages',
+  // Renaming a project's app keeps the secrets it was given (Docker's copies are labelled with its old name)
+  'secrets',
 ] as const;
 
 /**

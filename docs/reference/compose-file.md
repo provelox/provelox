@@ -108,12 +108,12 @@ To add a service or change one, open the project and choose **Edit the compose f
 - **Values are filled in for you.** Provelox reads each variable's value back from the running services (an `environment` entry, the `image`, or a word of the `command` that is exactly `${NAME}`), so you do not retype secrets. A variable that only appears inside a longer value (for example in a connection string) cannot be read back and stays empty, and so does a new one.
 - **The review says what will happen to each service**: _new_, _unchanged_, _changes without restarting_ (an address, the number of instances), or _restarts_ with the reason: `image a:1 → a:2`, or the names of the environment variables that differ (never their values). Whether a restart interrupts the service is stated too: a service without a volume starts the new container before it stops the old one, and a service with a volume stops first, so it is briefly unavailable.
 - **A secret that differs from what is running is flagged** on the service that uses it, so a mistyped key is noticed before it is deployed.
-- **What the file cannot say is kept on a service that stays:** its domains, primary domain, HTTPS and redirect settings, password, sign-in, CDN settings, custom error pages, the machine it is held to, and the other names it answers to. Updating the file never resets them.
+- **What the file cannot say is kept on a service that stays:** its domains, primary domain, HTTPS and redirect settings, password, sign-in, CDN settings, custom error pages, the machine it is held to, the other names it answers to, and its secrets (set in the app's Secrets tab, never in the file). Updating the file never resets them.
 - **A service the file no longer has is removed**, and its volumes are kept (a renamed service is not "no longer there": see Renaming a service below). A service that had no volume cannot gain one later, and the reverse, without removing the project: the review says so.
 
 ### Renaming a service
 
-Renaming a service in the file looks like one service removed and a new one added, because a service is known by its name. On its own that would remove the old app together with everything the file cannot say: its **domains and HTTPS settings, password, sign-in, CDN settings, deploy keys, usage history and pins**. Only the data survives, because a project's volumes belong to the project.
+Renaming a service in the file looks like one service removed and a new one added, because a service is known by its name. On its own that would remove the old app together with everything the file cannot say: its **domains and HTTPS settings, password, sign-in, CDN settings, secrets, deploy keys, usage history and pins**. Only the data survives, because a project's volumes belong to the project.
 
 So when the review sees one service gone and one added that look like the same service (the only pair, or sharing an image or the same data mounts), it asks:
 

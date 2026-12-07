@@ -54,7 +54,7 @@ Fix what the reason says and try again.
 
 ## After the move
 
-The app is a service of the project now, so renaming the service in the compose file later is a rename of a project service: the review offers to keep what the old app had (its domains, deploy keys and history). See Reference → Compose file → Updating a project → Renaming a service.
+The app is a service of the project now, so renaming the service in the compose file later is a rename of a project service: the review offers to keep what the old app had (its domains, secrets, deploy keys and history). Secrets set in the app's Secrets tab are also kept when the file is updated. See Reference → Compose file → Updating a project → Renaming a service.
 
 ## Good to know
 

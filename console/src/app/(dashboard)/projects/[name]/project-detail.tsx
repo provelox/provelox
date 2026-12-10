@@ -20,6 +20,7 @@ import { restartAppAction } from '@/actions/apps';
 import { Section, SectionNav } from '@/components/section-nav';
 import { ConnectionCard } from '@/components/projects/connection-card';
 import { ProjectSecrets } from '@/components/projects/project-secrets';
+import { composeSecretRefs } from '@/lib/compose-vars';
 import { AppsCollection } from '@/components/apps/apps-collection';
 import { AddToProject, notesOf } from '@/components/projects/add-to-project';
 import { modeFor } from '@/components/projects/group-apps';
@@ -97,6 +98,19 @@ export function ProjectDetailView({
     initialData: { services: project.services },
   });
   const services = status.data.services;
+  // Variables whose compose secret is not stored on some service: an update must be given their value
+  const unstored = [
+    ...new Set(
+      composeSecretRefs(project.compose)
+        .filter(
+          (r) =>
+            !services
+              .find((s) => s.service === r.service)
+              ?.secrets.some((x) => x.name === r.name),
+        )
+        .map((r) => r.variable),
+    ),
+  ];
   // What each service uses now, shared with the apps list (same readings, refreshed while the page is open)
   const usage = useQuery({
     queryKey: ['usage-all'],
@@ -188,6 +202,7 @@ export function ProjectDetailView({
                   project: project.name,
                   compose: m.compose,
                   values: { ...runningValues(project.variables), ...m.values },
+                  unstored,
                   notes: notesOf(m),
                 })
               }
@@ -216,6 +231,7 @@ export function ProjectDetailView({
                       project: project.name,
                       compose: project.compose,
                       values: runningValues(project.variables),
+                      unstored,
                     })
                   }
                 >

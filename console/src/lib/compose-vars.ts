@@ -51,6 +51,60 @@ export function extractVariables(compose: string): ComposeVariable[] {
   return [...found.values()];
 }
 
+export interface ComposeSecretRef {
+  /** The service that mounts it */
+  service: string;
+  /** The file it becomes under /run/secrets */
+  name: string;
+  /** The variable its value comes from */
+  variable: string;
+}
+
+/** Which service mounts which compose secret, and the variable each one takes its value from. Empty when the file is not valid YAML yet. */
+export function composeSecretRefs(compose: string): ComposeSecretRef[] {
+  let root: unknown;
+  try {
+    root = parse(compose, { maxAliasCount: 100 });
+  } catch {
+    return [];
+  }
+  const r = root as { services?: unknown; secrets?: unknown } | null;
+  const sources = new Map<string, string>();
+  if (r?.secrets && typeof r.secrets === 'object' && !Array.isArray(r.secrets))
+    for (const [name, def] of Object.entries(r.secrets)) {
+      const env = (def as { environment?: unknown } | null)?.environment;
+      if (typeof env === 'string') sources.set(name, env);
+    }
+  if (
+    !r?.services ||
+    typeof r.services !== 'object' ||
+    Array.isArray(r.services)
+  )
+    return [];
+  const out: ComposeSecretRef[] = [];
+  for (const [service, def] of Object.entries(r.services)) {
+    const list = (def as { secrets?: unknown } | null)?.secrets;
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const long =
+        entry && typeof entry === 'object'
+          ? (entry as Record<string, unknown>)
+          : {};
+      const source = typeof entry === 'string' ? entry : long.source;
+      if (typeof source !== 'string') continue;
+      const variable = sources.get(source);
+      if (!variable) continue;
+      const target = typeof long.target === 'string' ? long.target : source;
+      out.push({
+        service,
+        name: target.replace(/^\/run\/secrets\//, ''),
+        variable,
+      });
+    }
+  }
+  return out;
+}
+
 /** The variables that hold the values of a file's top-level secrets; none when the file is not valid YAML yet. */
 function secretSourceVariables(compose: string): string[] {
   let root: unknown;

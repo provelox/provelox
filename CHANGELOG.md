@@ -2,6 +2,14 @@
 
 What changed in each release, newest first. Security fixes say what was wrong and who could have used it.
 
+## 0.8.1
+
+A fix release. Nothing stored changes, so no data needs copying first.
+
+### Console
+- **The update form says which secret values are stored.** A compose secret with a stored value is kept when its field is left blank. One with nothing stored is marked required, and Review waits until it has a value.
+- **Secrets are grouped by variable.** On the project page, the copies of one variable across several services are listed together, each with its own Delete.
+
 ## 0.8.0
 
 A feature release. Nothing stored changes, so no data needs copying first: existing apps and secrets keep working.

@@ -31,6 +31,7 @@ import { CodeEditor, formatYaml } from '@/components/code-editor';
 import { Input } from '@/components/ui/input';
 import { explainAppName } from '@/lib/app-name';
 import {
+  composeSecretRefs,
   declaredVariables,
   extractVariables,
   variableServices,
@@ -83,6 +84,8 @@ export type DeployMode =
       compose: string;
       /** Starting values for the variables, when something was added that needs them */
       values?: Record<string, string>;
+      /** Variables whose compose secret is not stored on some service: their value must be typed */
+      unstored?: string[];
       /** What was renamed to avoid clashes, told before the review */
       notes?: string[];
       /** Services that are apps already running, moved into the project: service name to app name */
@@ -159,10 +162,21 @@ function Body({
   const detected = useMemo(() => extractVariables(compose), [compose]);
   const declarations = useMemo(() => declaredVariables(compose), [compose]);
   const usedBy = useMemo(() => variableServices(compose), [compose]);
+  // The variables a compose secret takes its value from, and those of them with no stored secret on some service
+  const composeSecrets = useMemo(
+    () => new Set(composeSecretRefs(compose).map((r) => r.variable)),
+    [compose],
+  );
+  const needed = useMemo(
+    () => new Set(mode.kind === 'update' ? (mode.unstored ?? []) : []),
+    [mode],
+  );
   const fields: VariableField[] = useMemo(() => {
     // What the file declares wins over what can be guessed from the names and the messages
     const guessed = (v: (typeof detected)[number]): VariableField => {
       const d = declarations[v.key];
+      // A compose secret says whether its value is stored: a stored one is kept when left blank
+      const secretOfFile = mode.kind === 'update' && composeSecrets.has(v.key);
       return {
         key: v.key,
         label: d?.label ?? v.key,
@@ -171,13 +185,16 @@ function Body({
             ? 'secret'
             : 'text',
         minLength: d?.minLength ?? v.minLength,
-        description:
-          d?.description ??
-          (v.required
-            ? 'Required'
-            : v.default !== undefined
-              ? `Default: ${v.default || '(empty)'}`
-              : undefined),
+        description: secretOfFile
+          ? needed.has(v.key)
+            ? 'Required: no value is stored for it. Type one, or generate one.'
+            : 'Stored. Leave blank to keep the value the service has.'
+          : (d?.description ??
+            (v.required
+              ? 'Required'
+              : v.default !== undefined
+                ? `Default: ${v.default || '(empty)'}`
+                : undefined)),
       };
     };
     if (mode.kind !== 'template') return detected.map(guessed);
@@ -187,7 +204,7 @@ function Body({
       ...mode.template.variables,
       ...detected.filter((d) => !declared.has(d.key)).map(guessed),
     ];
-  }, [mode, detected, declarations]);
+  }, [mode, detected, declarations, composeSecrets, needed]);
   // What the file needs, filled from its own defaults when the user left a box empty
   const send = useMemo(() => {
     const defaults = Object.fromEntries(
@@ -218,12 +235,17 @@ function Body({
     (d) => d.required && d.default === undefined && !values[d.key],
   );
   const tooShortFields = fields.filter((f) => tooShort(f, values[f.key]));
+  // A compose secret with nothing stored needs its value typed before the review
+  const missingStored = fields.filter(
+    (f) => composeSecrets.has(f.key) && needed.has(f.key) && !values[f.key],
+  );
   const canReview =
     !nameProblem &&
     !!name &&
     compose.trim().length > 0 &&
     missing.length === 0 &&
-    tooShortFields.length === 0;
+    tooShortFields.length === 0 &&
+    missingStored.length === 0;
 
   const run = (work: () => Promise<void>) => {
     onBusy(true);

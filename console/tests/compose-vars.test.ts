@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  composeSecretRefs,
   declaredVariables,
   extractVariables,
   generateSecret,
@@ -126,6 +127,16 @@ describe('declaredVariables: a declaration written without a space after the col
     );
     expect(vars).toEqual([
       { key: 'DB_PASSWORD', required: false, secret: true },
+    ]);
+  });
+
+  it('says which service mounts which secret, and from what variable', () => {
+    const refs = composeSecretRefs(
+      'services:\n  web:\n    image: x\n    secrets: [db_pass]\n  api:\n    image: y\n    secrets:\n      - source: db_pass\n        target: /run/secrets/pw\nsecrets:\n  db_pass: {environment: DB_PASSWORD}\n',
+    );
+    expect(refs).toEqual([
+      { service: 'web', name: 'db_pass', variable: 'DB_PASSWORD' },
+      { service: 'api', name: 'pw', variable: 'DB_PASSWORD' },
     ]);
   });
 });

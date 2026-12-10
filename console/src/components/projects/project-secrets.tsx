@@ -25,6 +25,16 @@ import {
 import { Button } from '@/components/ui/button';
 import type { ProjectService } from '@/lib/types';
 
+/** One group per variable: the same value mounted in several services is shown once, with each service listed */
+function groupBy(rows: Row[]): Map<string, Row[]> {
+  const out = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = row.variable ? `var:${row.variable}` : `${row.app}/${row.name}`;
+    out.set(key, [...(out.get(key) ?? []), row]);
+  }
+  return out;
+}
+
 type Row = {
   service: string;
   app: string;
@@ -92,36 +102,47 @@ export function ProjectSecrets({
             them under <code>secrets:</code>.
           </p>
         )}
-        {rows.map((row) => (
-          <div
-            key={`${row.app}/${row.name}`}
-            className="flex items-center justify-between gap-4 py-3"
-          >
-            <div className="min-w-0">
-              <p className="flex items-center gap-2 font-mono text-sm">
-                <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
-                {row.service}: /run/secrets/{row.name}
-              </p>
-              {row.missing ? (
-                <p className="text-xs text-destructive">
-                  Missing from Docker. Set it again, or delete it if the service
-                  does not need it.
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {row.variable ? `From the ${row.variable} variable · ` : ''}
-                  Set {new Date(row.createdAt).toLocaleString()}
-                </p>
-              )}
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              onClick={() => setTarget(row)}
-            >
-              Delete
-            </Button>
+        {[...groupBy(rows).entries()].map(([group, members]) => (
+          <div key={group} className="flex flex-col gap-1 py-3">
+            <p className="flex items-center gap-2 font-mono text-sm">
+              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
+              {members[0].variable ?? members[0].name}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {members[0].variable
+                ? `From the ${members[0].variable} variable · used by ${members.map((m) => m.service).join(', ')}`
+                : `Set ${new Date(members[0].createdAt).toLocaleString()}`}
+            </p>
+            {members.map((row) => (
+              <div
+                key={`${row.app}/${row.name}`}
+                className="flex items-center justify-between gap-4 py-1 pl-5"
+              >
+                <div className="min-w-0">
+                  <p className="font-mono text-sm">
+                    {row.service}: /run/secrets/{row.name}
+                  </p>
+                  {row.missing ? (
+                    <p className="text-xs text-destructive">
+                      Missing from Docker. Set it again, or delete it if the
+                      service does not need it.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Set {new Date(row.createdAt).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => setTarget(row)}
+                >
+                  Delete
+                </Button>
+              </div>
+            ))}
           </div>
         ))}
       </CardContent>

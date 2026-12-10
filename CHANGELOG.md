@@ -2,7 +2,9 @@
 
 What changed in each release, newest first. Security fixes say what was wrong and who could have used it.
 
-## Unreleased
+## 0.8.0
+
+A feature release. Nothing stored changes, so no data needs copying first: existing apps and secrets keep working.
 
 ### API
 - **Compose secrets.** A compose file can declare secrets: a top-level `secrets:` entry takes its value from a variable (`db_pass: {environment: DB_PASSWORD}`), and a service mounts it under `/run/secrets`. The variable is asked for as a secret. A value typed on a deploy is stored as a Docker secret, and a blank one on a later update keeps the secret the service has. A secret read from a host file, or an external one, is still refused.

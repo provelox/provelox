@@ -11,12 +11,21 @@ export interface PlanIssue {
   message: string;
 }
 
+/** A secret a service gets from the file, and the variable whose value it holds */
+export interface ComposeSecretRef {
+  /** The file the service sees under /run/secrets */
+  name: string;
+  variable: string;
+}
+
 export interface ComposePlan {
   project: string;
   /** In the order they must start (dependencies first) */
   apps: AppDefinition[];
   /** Named volumes the project owns */
   volumes: string[];
+  /** The secrets each service gets, by service name (see ComposeSecretRef) */
+  secrets: Record<string, ComposeSecretRef[]>;
   errors: PlanIssue[];
   warnings: PlanIssue[];
 }
@@ -43,7 +52,6 @@ const REFUSED: Record<string, string> = {
   env_file:
     'env_file needs files this service cannot read. Put the values under "environment".',
   external_links: 'external_links is not supported.',
-  secrets: 'Compose secrets are not supported yet.',
   configs: 'Compose configs are not supported yet.',
   tmpfs: 'tmpfs mounts are not supported yet.',
 };
@@ -90,6 +98,7 @@ const SUPPORTED = new Set([
   'working_dir',
   'user',
   'annotations',
+  'secrets',
 ]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -328,7 +337,127 @@ interface Draft {
   name: string;
   alias: string;
   deps: string[];
+  secretRefs: ComposeSecretRef[];
   app: Record<string, unknown>;
+}
+
+/** A secret name, as a file under /run/secrets */
+const SECRET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const SECRET_DECLARATION =
+  'needs "environment: <variable name>", the variable that holds its value';
+
+/**
+ * The top-level `secrets:`, by name, with the variable each one takes its value from. A file or an external secret is
+ * refused: a host file is not allowed, and an external one is not made by the project.
+ */
+export function readSecretSources(
+  raw: unknown,
+  c: Collector,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  if (raw === undefined) return out;
+  if (!isRecord(raw)) {
+    c.error('"secrets" must be a map.');
+    return out;
+  }
+  for (const [name, def] of Object.entries(raw)) {
+    if (!SECRET_NAME.test(name)) {
+      c.error(
+        `Secret "${name}" must be a plain name: letters, numbers, dots, dashes and underscores.`,
+      );
+      continue;
+    }
+    if (!isRecord(def)) {
+      c.error(`Secret "${name}" ${SECRET_DECLARATION}.`);
+      continue;
+    }
+    if (def.file !== undefined) {
+      c.error(
+        `Secret "${name}" reads a file on the server. Host files are not allowed in Compose files: give it a value from a variable with "environment".`,
+      );
+      continue;
+    }
+    if (def.external === true || isRecord(def.external)) {
+      c.error(
+        `Secret "${name}" is external. External secrets are not supported: let the project take its value from a variable.`,
+      );
+      continue;
+    }
+    if (
+      typeof def.environment !== 'string' ||
+      !VARIABLE_NAME.test(def.environment)
+    ) {
+      c.error(`Secret "${name}" ${SECRET_DECLARATION}.`);
+      continue;
+    }
+    if (def.name !== undefined)
+      c.warn(`"name" is ignored for secret "${name}".`);
+    out.set(name, def.environment);
+  }
+  return out;
+}
+
+/**
+ * The secrets a service mounts, in the short form (a name) or the long one (`source`, `target`). The file each one
+ * becomes is its target, which must be a plain name under /run/secrets. Ownership and mode are not set: the file is
+ * owned by root and readable by the service.
+ */
+function parseServiceSecrets(
+  raw: unknown,
+  svc: string,
+  declared: Map<string, string>,
+  c: Collector,
+): ComposeSecretRef[] {
+  const out: ComposeSecretRef[] = [];
+  if (raw === undefined) return out;
+  if (!Array.isArray(raw)) {
+    c.error('"secrets" must be a list.', svc);
+    return out;
+  }
+  for (const entry of raw) {
+    const long = isRecord(entry) ? entry : undefined;
+    const source =
+      typeof entry === 'string'
+        ? entry
+        : typeof long?.source === 'string'
+          ? long.source
+          : undefined;
+    if (!source) {
+      c.error('A secret of a service needs a name.', svc);
+      continue;
+    }
+    const variable = declared.get(source);
+    if (!variable) {
+      c.error(
+        `The service uses the secret "${source}", which the file does not declare under "secrets".`,
+        svc,
+      );
+      continue;
+    }
+    const target = String(long?.target ?? source).replace(
+      /^\/run\/secrets\//,
+      '',
+    );
+    if (!SECRET_NAME.test(target)) {
+      c.error(
+        `The secret "${source}" is mounted at "${target}": its target must be a plain file name under /run/secrets.`,
+        svc,
+      );
+      continue;
+    }
+    if (out.some((s) => s.name === target)) {
+      c.error(`Two secrets of this service would both be "${target}".`, svc);
+      continue;
+    }
+    if (long && ['uid', 'gid', 'mode'].some((k) => long[k] !== undefined))
+      c.warn(
+        `uid, gid and mode are ignored for secret "${source}": it is owned by root and readable by the service.`,
+        svc,
+      );
+    out.push({ name: target, variable });
+  }
+  return out;
 }
 
 function parsePorts(raw: unknown, svc: string, c: Collector) {
@@ -575,10 +704,12 @@ export function planCompose(
   const plan = (
     apps: AppDefinition[] = [],
     volumes: string[] = [],
+    secrets: Record<string, ComposeSecretRef[]> = {},
   ): ComposePlan => ({
     project,
     apps,
     volumes,
+    secrets,
     errors: c.errors,
     warnings: c.warnings,
   });
@@ -640,8 +771,9 @@ export function planCompose(
     c.warn(
       'Custom networks are ignored: every service joins one network, with its service name as hostname.',
     );
-  for (const key of ['secrets', 'configs'])
-    if (root[key] !== undefined) c.error(REFUSED[key]);
+  if (root.configs !== undefined) c.error(REFUSED.configs);
+  const secretSources = readSecretSources(root.secrets, c);
+  const usedSecrets = new Set<string>();
 
   const services = root.services as Record<string, unknown>;
   const names = Object.keys(services);
@@ -755,11 +887,14 @@ export function planCompose(
           : undefined;
 
     const provelox = parseProvelox(raw['x-provelox'], svc, c);
+    const secretRefs = parseServiceSecrets(raw.secrets, svc, secretSources, c);
+    for (const s of secretRefs) usedSecrets.add(s.name);
 
     drafts.push({
       name: svc,
       alias: svc,
       deps,
+      secretRefs,
       app: {
         name: appName,
         persistent,
@@ -797,6 +932,10 @@ export function planCompose(
     c.error('The services depend on each other in a circle (depends_on).');
   if (c.errors.length > 0) return plan();
 
+  for (const name of secretSources.keys())
+    if (!usedSecrets.has(name))
+      c.warn(`Secret "${name}" is not used by any service.`);
+
   const byName = new Map(drafts.map((d) => [d.name, d]));
   const apps: AppDefinition[] = [];
   for (const name of order ?? []) {
@@ -812,5 +951,8 @@ export function planCompose(
     apps.push(parsed.data);
   }
   if (c.errors.length > 0) return plan();
-  return plan(apps, [...declared]);
+  const secrets: Record<string, ComposeSecretRef[]> = {};
+  for (const d of drafts)
+    if (d.secretRefs.length > 0) secrets[d.name] = d.secretRefs;
+  return plan(apps, [...declared], secrets);
 }

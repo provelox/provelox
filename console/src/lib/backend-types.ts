@@ -57,7 +57,7 @@ export interface BackendApp {
     readOnly: boolean;
   }[];
   errorPages: Partial<Record<'502' | '503' | '504', string>>;
-  secrets: { name: string; createdAt: string }[];
+  secrets: { name: string; createdAt: string; variable?: string }[];
   groupId: string | null;
   project?: string;
   deployVersion: number;

@@ -9,6 +9,8 @@ export interface ComposeVariable {
   required: boolean;
   /** From the message of ${VAR:?...}: "at least 32 characters", or "openssl rand -hex 32" (the recipe names the length) */
   minLength?: number;
+  /** Holds a compose secret's value: named by a top-level secret's "environment", not written as ${VAR} */
+  secret?: boolean;
 }
 
 // A dollar that follows another is the second half of an escaped "$$", never the start of a reference
@@ -38,7 +40,33 @@ export function extractVariables(compose: string): ComposeVariable[] {
     }
     found.set(key, cur);
   }
+  // A compose secret takes its value from the variable its "environment" names. Optional here: left blank on an update,
+  // the secret the service has is kept (the API does the same).
+  for (const key of secretSourceVariables(compose)) {
+    found.set(key, {
+      ...(found.get(key) ?? { key, required: false }),
+      secret: true,
+    });
+  }
   return [...found.values()];
+}
+
+/** The variables that hold the values of a file's top-level secrets; none when the file is not valid YAML yet. */
+function secretSourceVariables(compose: string): string[] {
+  let root: unknown;
+  try {
+    root = parse(compose, { maxAliasCount: 100 });
+  } catch {
+    return [];
+  }
+  const secrets = (root as { secrets?: unknown } | null)?.secrets;
+  if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets))
+    return [];
+  return Object.values(secrets)
+    .map((def) => (def as { environment?: unknown } | null)?.environment)
+    .filter(
+      (v): v is string => typeof v === 'string' && /^[A-Za-z_]\w*$/.test(v),
+    );
 }
 
 /**

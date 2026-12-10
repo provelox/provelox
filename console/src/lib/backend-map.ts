@@ -330,6 +330,12 @@ export function toProjectDetail(p: BackendProject): ProjectDetail {
       ),
       ports: v.app.ports.length,
       envCount: v.app.env.length,
+      secrets: v.app.secrets.map(({ name, createdAt, variable }) => ({
+        name,
+        createdAt,
+        variable,
+      })),
+      missingSecrets: v.missingSecrets ?? [],
     })),
     variables: p.variables ?? p.template?.variables ?? [],
     template: p.template ?? null,

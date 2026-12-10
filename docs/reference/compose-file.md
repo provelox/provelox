@@ -38,7 +38,8 @@ volumes:
 - **Values go in `environment:`** (map or `KEY=value` list). `env_file:` is refused.
 - **Ports.** `ports:` with a host port publishes it on the server: `"8080:80"`, optionally `/udp`. No ranges, no bind address other than `0.0.0.0`, and not the ports the platform uses (80, 443 and its own). A bare `"80"` only documents the port. Prefer `x-provelox` (below) for anything people open in a browser.
 - **`depends_on`** sets start order only. The name must be a service in the file, and no cycles. `condition: service_healthy` is treated as "running", so a dependent service can start before the database is ready: make it retry (`restart: unless-stopped` and a client that exits and is restarted works).
-- **Refused:** `privileged`, `cap_add`, `devices`, `network_mode`, `pid`, `ipc`, `userns_mode`, `security_opt`, `sysctls`, `extends`, `profiles`, `external_links`, `tmpfs`, and top-level `secrets` and `configs`.
+- **Secrets take their value from a variable** (see [Secrets](/guide/secrets)). A top-level `secrets:` entry names the variable that holds it: `db_pass: {environment: DB_PASSWORD}`. A service lists it under `secrets:` (a name, or `source` and `target`) and reads it from `/run/secrets/<name>`. The variable is asked for as a secret. A value typed on a deploy becomes a Docker secret; a blank value on a later update keeps the one the service has. `file:` (a host file) and `external:` are refused. `uid`, `gid` and `mode` are ignored.
+- **Refused:** `privileged`, `cap_add`, `devices`, `network_mode`, `pid`, `ipc`, `userns_mode`, `security_opt`, `sysctls`, `extends`, `profiles`, `external_links`, `tmpfs`, top-level `configs`, and secrets from a file or external.
 - **Size and syntax.** Valid YAML, at most 256 KB.
 
 ## Accepted and used

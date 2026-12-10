@@ -177,13 +177,54 @@ describe('planCompose: refusals', () => {
       ),
     ).toMatch(/driver/);
   });
-  it('refuses top-level secrets', () => {
+  it('refuses a secret read from a file on the server', () => {
     expect(
       messages(
         plan('services:\n  a:\n    image: x\nsecrets:\n  s: {file: ./s}')
           .errors,
       ),
-    ).toMatch(/secrets/i);
+    ).toMatch(/reads a file on the server/);
+  });
+  it('refuses an external secret and a secret with no variable', () => {
+    expect(
+      messages(
+        plan('services:\n  a:\n    image: x\nsecrets:\n  s: {external: true}')
+          .errors,
+      ),
+    ).toMatch(/is external/);
+    expect(
+      messages(plan('services:\n  a:\n    image: x\nsecrets:\n  s: {}').errors),
+    ).toMatch(/needs "environment/);
+  });
+  it('gives a service the secrets its file declares, from the variables named', () => {
+    const p = plan(
+      [
+        'services:',
+        '  a:',
+        '    image: x',
+        '    secrets:',
+        '      - db_pass',
+        '      - source: api_key',
+        '        target: /run/secrets/token',
+        'secrets:',
+        '  db_pass: {environment: DB_PASSWORD}',
+        '  api_key: {environment: API_KEY}',
+      ].join('\n'),
+    );
+    expect(messages(p.errors)).toBe('');
+    expect(p.secrets).toEqual({
+      a: [
+        { name: 'db_pass', variable: 'DB_PASSWORD' },
+        { name: 'token', variable: 'API_KEY' },
+      ],
+    });
+  });
+  it('refuses a service that uses a secret the file does not declare', () => {
+    expect(
+      messages(
+        plan('services:\n  a:\n    image: x\n    secrets: [nope]').errors,
+      ),
+    ).toMatch(/does not declare/);
   });
   it('refuses a missing image, unknown dependencies and cycles', () => {
     expect(messages(plan('services:\n  a:\n    command: x').errors)).toMatch(

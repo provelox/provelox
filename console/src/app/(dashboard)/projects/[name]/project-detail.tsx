@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { restartAppAction } from '@/actions/apps';
 import { Section, SectionNav } from '@/components/section-nav';
 import { ConnectionCard } from '@/components/projects/connection-card';
+import { ProjectSecrets } from '@/components/projects/project-secrets';
 import { AppsCollection } from '@/components/apps/apps-collection';
 import { AddToProject, notesOf } from '@/components/projects/add-to-project';
 import { modeFor } from '@/components/projects/group-apps';
@@ -132,6 +133,7 @@ export function ProjectDetailView({
             tone: 'warn' as const,
           };
   const publicHosts = rows.flatMap((r) => r.domains);
+  const secretCount = services.reduce((n, s) => n + s.secrets.length, 0);
   const byApp = new Map(services.map((s) => [s.app, s]));
   // Which service's logs are shown: the one asked for, or the first
   const logService = services.find((s) => s.app === logApp) ?? services[0];
@@ -305,6 +307,7 @@ export function ProjectDetailView({
           <SectionNav
             sections={[
               { id: 'services', label: 'Services', count: services.length },
+              { id: 'secrets', label: 'Secrets', count: secretCount },
               ...(project.template
                 ? [{ id: 'connection', label: 'Connection' }]
                 : []),
@@ -321,6 +324,10 @@ export function ProjectDetailView({
               nameOf={(r) => byApp.get(r.name)?.service ?? r.name}
               subtitleOf={(r) => byApp.get(r.name)?.image}
             />
+          </Section>
+
+          <Section id="secrets">
+            <ProjectSecrets project={project.name} services={services} />
           </Section>
 
           {project.template && (

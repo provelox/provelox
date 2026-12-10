@@ -280,6 +280,8 @@ export const appDefinition = z.object({
         createdAt: z.string(),
         /** The app name the Docker secret is labelled with, when the app has been renamed since it was made */
         owner: z.string().optional(),
+        /** Set by a compose file: the variable whose value this secret holds. Unset: set in the app's Secrets tab */
+        variable: z.string().optional(),
       }),
     )
     .default([]),

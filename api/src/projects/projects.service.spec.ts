@@ -182,6 +182,88 @@ services:
     expect(docker.secrets.has('pvx-shop-web-key')).toBe(true);
   });
 
+  describe('compose secrets', () => {
+    const SECRET_FILE = `
+services:
+  web:
+    image: acme/web:1
+    secrets: [db_pass]
+secrets:
+  db_pass: {environment: DB_PASSWORD}
+`;
+
+    it('stores the value typed as a Docker secret the service mounts, and never in its environment', async () => {
+      const { projects, docker, apps } = makeStack();
+      await projects.deploy(
+        'shop',
+        input(SECRET_FILE, { DB_PASSWORD: 'hunter2-value' }),
+      );
+      const web = apps.getDefinition('shop-web');
+      expect(web.secrets).toEqual([
+        expect.objectContaining({
+          name: 'db_pass',
+          variable: 'DB_PASSWORD',
+          dockerName: expect.stringMatching(/^pvx-shop-web-db_pass-/),
+        }),
+      ]);
+      expect(docker.secrets.has(web.secrets[0].dockerName)).toBe(true);
+      expect(JSON.stringify(web.env)).not.toContain('hunter2-value');
+    });
+
+    it('keeps the secret the service has when the value is left blank on a redeploy', async () => {
+      const { projects, apps, docker } = makeStack();
+      await projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: 'v1' }));
+      const before = apps.getDefinition('shop-web').secrets[0];
+      await projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: '' }));
+      expect(apps.getDefinition('shop-web').secrets).toEqual([before]);
+      expect(docker.secrets.has(before.dockerName)).toBe(true);
+    });
+
+    it('replaces the Docker secret when a new value is typed, and removes the old one', async () => {
+      const { projects, apps, docker } = makeStack();
+      await projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: 'v1' }));
+      const before = apps.getDefinition('shop-web').secrets[0];
+      await projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: 'v2' }));
+      const after = apps.getDefinition('shop-web').secrets[0];
+      expect(after.dockerName).not.toBe(before.dockerName);
+      expect(docker.secrets.has(before.dockerName)).toBe(false);
+      expect(docker.secrets.has(after.dockerName)).toBe(true);
+    });
+
+    it('removes the secret when the file no longer names it', async () => {
+      const { projects, apps, docker } = makeStack();
+      await projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: 'v1' }));
+      const before = apps.getDefinition('shop-web').secrets[0];
+      await projects.deploy(
+        'shop',
+        input(FILE.replace('acme/web:1', 'acme/web:1')),
+      );
+      expect(apps.getDefinition('shop-web').secrets).toEqual([]);
+      expect(docker.secrets.has(before.dockerName)).toBe(false);
+    });
+
+    it('removes the secret it made when the app cannot be saved', async () => {
+      const { projects, apps, docker, repo } = makeStack();
+      jest
+        .spyOn(apps, 'upsertManaged')
+        .mockRejectedValueOnce(new Error('could not save'));
+      await expect(
+        projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: 'v1' })),
+      ).rejects.toThrow('could not save');
+      expect(repo.get('shop-web')).toBeUndefined();
+      expect(docker.secrets.size).toBe(0);
+    });
+
+    it('refuses a first deploy whose secret has no value, and changes nothing', async () => {
+      const { projects, docker, repo } = makeStack();
+      await expect(
+        projects.deploy('shop', input(SECRET_FILE, { DB_PASSWORD: '' })),
+      ).rejects.toThrow(/needs a value: set DB_PASSWORD/);
+      expect(repo.get('shop-web')).toBeUndefined();
+      expect(docker.secrets.size).toBe(0);
+    });
+  });
+
   it('refuses to change whether a service keeps data', async () => {
     const { projects } = makeStack();
     await projects.deploy('shop', input());

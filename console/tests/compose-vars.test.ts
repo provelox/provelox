@@ -119,4 +119,13 @@ describe('declaredVariables: a declaration written without a space after the col
       minLength: 16,
     });
   });
+
+  it('lists the variable a compose secret takes its value from, as a secret, not required', () => {
+    const vars = extractVariables(
+      'services:\n  web:\n    image: x\n    secrets: [db_pass]\nsecrets:\n  db_pass: {environment: DB_PASSWORD}\n',
+    );
+    expect(vars).toEqual([
+      { key: 'DB_PASSWORD', required: false, secret: true },
+    ]);
+  });
 });

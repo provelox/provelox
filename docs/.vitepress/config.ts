@@ -51,6 +51,7 @@ export default defineConfig({
           { text: 'Sign in with…', link: '/guide/sign-in-with' },
           { text: 'Template registries', link: '/guide/template-registries' },
           { text: 'Group running apps', link: '/guide/grouping-apps' },
+          { text: 'Secrets', link: '/guide/secrets' },
           { text: 'Downloading data', link: '/guide/downloading-data' },
           { text: 'Restoring data', link: '/guide/restoring-data' },
           { text: 'Database backup', link: '/guide/database-backup' },

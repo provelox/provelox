@@ -4,10 +4,12 @@ import {
   Optional,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { AppDefinition } from '../apps/app.model';
 import { AppsRepo } from '../apps/apps.repo';
 import { AppsService } from '../apps/apps.service';
+import { MAX_SECRET_BYTES } from '../apps/secrets.service';
 import { mountSource } from '../apps/service-spec';
 import {
   ConflictError,
@@ -15,6 +17,7 @@ import {
   ValidationError,
 } from '../common/errors';
 import {
+  LABEL_APP,
   explainName,
   projectNetwork,
   serviceName,
@@ -42,7 +45,12 @@ import {
   type KeptSettings,
 } from './adopt';
 import { diffPlan, type ServiceDiff } from './plan-diff';
-import { planCompose, type ComposePlan, type PlanIssue } from './compose';
+import {
+  planCompose,
+  type ComposePlan,
+  type ComposeSecretRef,
+  type PlanIssue,
+} from './compose';
 
 export const projectInput = z.object({
   /** The compose file text */
@@ -117,6 +125,12 @@ interface ProjectRow {
   compose: string;
   variable_names: string;
   updated_at: string;
+}
+
+/** A Docker secret, and the app its label names. Used to remove the ones a deploy no longer needs or could not use. */
+interface DockerSecret {
+  dockerName: string;
+  owner: string;
 }
 
 /** Fields the user sets on an app after the project created it; a redeploy must not undo them. */
@@ -566,9 +580,137 @@ export class ProjectsService implements OnApplicationBootstrap {
       }));
   }
 
+  /** The app each service would replace or move: the one a deploy starts from. Undefined for a new service. */
+  private existingFor(
+    plan: ComposePlan,
+    moving: { old: Map<string, AppDefinition> },
+    renaming: { old: Map<string, AppDefinition> },
+  ): (service: string) => AppDefinition | undefined {
+    return (service) => {
+      const planned = plan.apps.find((a) => a.serviceAlias === service);
+      return (
+        moving.old.get(service) ??
+        renaming.old.get(service) ??
+        (planned ? this.repo.get(planned.name) : undefined)
+      );
+    };
+  }
+
+  /**
+   * Problems with the secrets a file gives its services, found before anything changes. A secret needs a value: the
+   * one typed now, or the one the service already has (the update form does not hold secret values).
+   */
+  private secretProblems(
+    plan: ComposePlan,
+    variables: Record<string, string>,
+    existingOf: (service: string) => AppDefinition | undefined,
+  ): PlanIssue[] {
+    const issues: PlanIssue[] = [];
+    for (const [service, refs] of Object.entries(plan.secrets)) {
+      const have = existingOf(service)?.secrets ?? [];
+      for (const ref of refs) {
+        const value = variables[ref.variable];
+        if (value) {
+          if (Buffer.byteLength(value) > MAX_SECRET_BYTES)
+            issues.push({
+              service,
+              message: `The value of ${ref.variable} is larger than a secret can be (500 KB).`,
+            });
+        } else if (!have.some((s) => s.name === ref.name))
+          issues.push({
+            service,
+            message: `The secret "${ref.name}" needs a value: set ${ref.variable}.`,
+          });
+      }
+    }
+    return issues;
+  }
+
+  /**
+   * The secrets a service has once the file is deployed. Each one the file names takes its value from its variable: a
+   * value typed now becomes a new Docker secret, and a blank one keeps the secret the service has. Secrets set in the
+   * app's Secrets tab are kept as they are. A Docker secret that a new value replaces, or that the file no longer names,
+   * is added to `obsolete` and removed once the services have switched over.
+   */
+  private async composeSecrets(
+    planned: AppDefinition,
+    base: AppDefinition | undefined,
+    refs: ComposeSecretRef[],
+    variables: Record<string, string>,
+    obsolete: DockerSecret[],
+    created: DockerSecret[],
+  ): Promise<AppDefinition['secrets']> {
+    try {
+      const current = base?.secrets ?? [];
+      const named = new Set(refs.map((r) => r.name));
+      const ownerOf = (s: AppDefinition['secrets'][number]) =>
+        s.owner ?? base?.name ?? planned.name;
+      const out: AppDefinition['secrets'] = [];
+      for (const s of current) {
+        if (!named.has(s.name) && !s.variable) out.push(s);
+        else if (!named.has(s.name))
+          obsolete.push({ dockerName: s.dockerName, owner: ownerOf(s) });
+      }
+      for (const ref of refs) {
+        const old = current.find((s) => s.name === ref.name);
+        const value = variables[ref.variable];
+        if (!value) {
+          if (!old)
+            throw new ValidationError(
+              `The secret "${ref.name}" needs a value: set ${ref.variable}.`,
+            );
+          out.push({ ...old, variable: ref.variable });
+          continue;
+        }
+        const dockerName = `pvx-${planned.name}-${ref.name}-${randomBytes(5).toString('hex')}`;
+        const made = await this.docker.ensureSecret(dockerName, value, {
+          [LABEL_APP]: planned.name,
+        });
+        created.push({ dockerName, owner: planned.name });
+        out.push({
+          name: ref.name,
+          dockerName,
+          id: made.id,
+          createdAt: new Date().toISOString(),
+          variable: ref.variable,
+        });
+        if (old)
+          obsolete.push({ dockerName: old.dockerName, owner: ownerOf(old) });
+      }
+      return out;
+    } catch (e) {
+      // Nothing was changed yet, so the secrets made so far have no user
+      await this.discardSecrets(created);
+      throw e;
+    }
+  }
+
+  /**
+   * Runs the change that starts using secrets made for it. If the change fails, those secrets are removed again, so a
+   * failed deploy does not leave Docker secrets behind that no app refers to.
+   */
+  private async keepingSecrets<T>(
+    created: DockerSecret[],
+    change: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await change();
+    } catch (e) {
+      await this.discardSecrets(created);
+      throw e;
+    }
+  }
+
+  private async discardSecrets(secrets: DockerSecret[]) {
+    for (const s of secrets)
+      await this.docker
+        .removeSecret(s.dockerName, s.owner)
+        .catch(() => undefined);
+  }
+
   /** Shows what a compose file would do, without changing anything. */
   preview(project: string, input: unknown): ProjectPlanView {
-    const { plan, adopt, renames } = this.plan(project, input);
+    const { plan, adopt, renames, variables } = this.plan(project, input);
     const moving = this.adoptions(plan, adopt);
     const renaming = this.renamings(project, plan, renames, adopt);
     const current = this.repo.byProject(project);
@@ -579,6 +721,11 @@ export class ProjectsService implements OnApplicationBootstrap {
       ...this.conflicts(plan),
       ...moving.errors,
       ...renaming.errors,
+      ...this.secretProblems(
+        plan,
+        variables,
+        this.existingFor(plan, moving, renaming),
+      ),
     ];
     // The definitions as a deploy would leave them: what is kept from the running service is kept here too
     const merged: AppDefinition[] = [];
@@ -720,6 +867,11 @@ export class ProjectsService implements OnApplicationBootstrap {
         ...this.conflicts(plan),
         ...moving.errors,
         ...renaming.errors,
+        ...this.secretProblems(
+          plan,
+          variables,
+          this.existingFor(plan, moving, renaming),
+        ),
       ];
       if (errors.length > 0)
         throw new ValidationError(
@@ -754,6 +906,10 @@ export class ProjectsService implements OnApplicationBootstrap {
       // and the removal pass at the end does not see it as one the file dropped. Services without data overlap with the
       // old one (no outage); those with data stop the old one first, so they go after. The services the renamed one
       // depends on are not waited for here: the platform does not order services, and they retry until it is up.
+      // Docker's copies of secrets that a new value replaced, or that the file no longer names: removed at the end
+      const obsolete: DockerSecret[] = [];
+      const secretsOf = (p: AppDefinition) =>
+        plan.secrets[p.serviceAlias ?? ''] ?? [];
       const toRename = plan.apps
         .map((planned) => ({
           planned,
@@ -765,15 +921,30 @@ export class ProjectsService implements OnApplicationBootstrap {
         .sort((a, b) => Number(needsGap(a.was)) - Number(needsGap(b.was)));
       for (const { planned, was } of toRename) {
         const moved = adoptDefinition(planned, was);
-        await this.apps.adoptIntoProject(was.name, moved, {
-          gap: needsGap(was),
-        });
+        const created: DockerSecret[] = [];
+        moved.secrets = await this.composeSecrets(
+          moved,
+          was,
+          secretsOf(planned),
+          variables,
+          obsolete,
+          created,
+        );
+        await this.keepingSecrets(created, () =>
+          this.apps.adoptIntoProject(was.name, moved, {
+            gap: needsGap(was),
+          }),
+        );
         result.renamed.push({ from: was.name, to: moved.name });
         result.apps.push({ name: moved.name, action: 'updated' });
       }
 
       // Apps that keep data stop before their replacement starts, so they go last: everything else is up by then
-      const later: { app: AppDefinition; old: AppDefinition }[] = [];
+      const later: {
+        app: AppDefinition;
+        old: AppDefinition;
+        created: DockerSecret[];
+      }[] = [];
       for (const planned of plan.apps) {
         if (renaming.old.has(planned.serviceAlias ?? '')) continue;
         const late = await this.waitFor(planned.dependsOn);
@@ -785,19 +956,44 @@ export class ProjectsService implements OnApplicationBootstrap {
         const was = moving.old.get(planned.serviceAlias ?? '');
         if (was) {
           const moved = adoptDefinition(planned, was);
-          if (needsGap(was)) later.push({ app: moved, old: was });
+          const created: DockerSecret[] = [];
+          moved.secrets = await this.composeSecrets(
+            moved,
+            was,
+            secretsOf(planned),
+            variables,
+            obsolete,
+            created,
+          );
+          if (needsGap(was)) later.push({ app: moved, old: was, created });
           else {
-            await this.apps.adoptIntoProject(was.name, moved, { gap: false });
+            await this.keepingSecrets(created, () =>
+              this.apps.adoptIntoProject(was.name, moved, { gap: false }),
+            );
             result.apps.push({ name: moved.name, action: 'created' });
           }
           continue;
         }
-        const app = this.merge(planned, this.repo.get(planned.name), null);
-        const action = await this.apps.upsertManaged(app);
+        const existing = this.repo.get(planned.name);
+        const app = this.merge(planned, existing, null);
+        const created: DockerSecret[] = [];
+        app.secrets = await this.composeSecrets(
+          app,
+          existing,
+          secretsOf(planned),
+          variables,
+          obsolete,
+          created,
+        );
+        const action = await this.keepingSecrets(created, () =>
+          this.apps.upsertManaged(app),
+        );
         result.apps.push({ name: app.name, action });
       }
-      for (const { app, old } of later) {
-        await this.apps.adoptIntoProject(old.name, app, { gap: true });
+      for (const { app, old, created } of later) {
+        await this.keepingSecrets(created, () =>
+          this.apps.adoptIntoProject(old.name, app, { gap: true }),
+        );
         result.apps.push({ name: app.name, action: 'created' });
       }
 
@@ -808,6 +1004,8 @@ export class ProjectsService implements OnApplicationBootstrap {
           await this.apps.removeManaged(old.name);
           result.removed.push(old.name);
         }
+
+      await this.discardSecrets(obsolete);
 
       return result;
     });

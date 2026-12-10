@@ -2,6 +2,16 @@
 
 What changed in each release, newest first. Security fixes say what was wrong and who could have used it.
 
+## Unreleased
+
+### API
+- **Compose secrets.** A compose file can declare secrets: a top-level `secrets:` entry takes its value from a variable (`db_pass: {environment: DB_PASSWORD}`), and a service mounts it under `/run/secrets`. The variable is asked for as a secret. A value typed on a deploy is stored as a Docker secret, and a blank one on a later update keeps the secret the service has. A secret read from a host file, or an external one, is still refused.
+- **No secrets left behind by a failed deploy.** A Docker secret made for an app is removed again if saving that app fails, so a failed deploy does not leave a secret no app uses.
+
+### Console
+- **Secrets on the project page.** A Secrets section lists every secret of the project's services, by service, with the variable each came from, and deletes one after a confirmation.
+- **The secret's field appears in Edit the compose file.** A variable a compose secret takes its value from is shown as a hidden field. Left blank, it keeps the secret the service has.
+
 ## 0.7.1
 
 A fix release. Nothing stored changes, so no data needs copying first.

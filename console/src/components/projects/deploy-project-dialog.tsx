@@ -166,7 +166,10 @@ function Body({
       return {
         key: v.key,
         label: d?.label ?? v.key,
-        kind: (d ? d.secret : SECRET_LIKE.test(v.key)) ? 'secret' : 'text',
+        kind:
+          v.secret || (d ? d.secret : SECRET_LIKE.test(v.key))
+            ? 'secret'
+            : 'text',
         minLength: d?.minLength ?? v.minLength,
         description:
           d?.description ??

@@ -41,4 +41,12 @@ describe('composeVariables', () => {
       )[0].kind,
     ).toBe('secret');
   });
+  it('asks for the variable a secret takes its value from, as a secret', () => {
+    const vars = composeVariables(
+      'services:\n  a:\n    image: x\n    secrets: [db_pass]\nsecrets:\n  db_pass: {environment: DB_PASSWORD}\n',
+    );
+    expect(vars).toEqual([
+      expect.objectContaining({ key: 'DB_PASSWORD', kind: 'secret' }),
+    ]);
+  });
 });

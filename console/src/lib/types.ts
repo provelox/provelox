@@ -344,6 +344,17 @@ export interface ProjectService {
   volumes: string[];
   ports: number;
   envCount: number;
+  /** Secrets the service mounts under /run/secrets. Values are never shown. */
+  secrets: ProjectServiceSecret[];
+  /** Names of its secrets Docker no longer holds */
+  missingSecrets: string[];
+}
+
+export interface ProjectServiceSecret {
+  name: string;
+  createdAt: string;
+  /** The project variable the compose file takes its value from, when it is a compose secret */
+  variable?: string;
 }
 
 /** A value the project's template asked for, read back from the service that was given it. */

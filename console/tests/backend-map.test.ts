@@ -256,6 +256,7 @@ describe('other mappings', () => {
   });
   it('toStorageReport adds the zeroed build cache totals', () => {
     const r = toStorageReport({
+      sizesReady: true,
       totals: { imagesBytes: 1, containers: 2, volumesBytes: 3 },
       keepVersions: 1,
       volumes: [],

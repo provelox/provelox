@@ -157,7 +157,10 @@ function Body({
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   const refreshed = useRef(false);
-  useEffect(() => onConfiguring(step === 'configure'), [step, onConfiguring]);
+  useEffect(
+    () => onConfiguring(step === 'configure' || step === 'review'),
+    [step, onConfiguring],
+  );
 
   const detected = useMemo(() => extractVariables(compose), [compose]);
   const declarations = useMemo(() => declaredVariables(compose), [compose]);
@@ -481,209 +484,215 @@ function Body({
       )}
 
       {step === 'review' && plan && (
-        <div className="animate-in fade-in-0 duration-200 flex flex-col gap-4">
-          {plan.diff.length > 0 && (
-            <p className="text-sm text-muted-foreground">
-              {diffSummary(plan.diff)}
-            </p>
-          )}
-          {plan.adopting.length > 0 && (
-            <div className="rounded-md border bg-secondary/30 p-3 text-xs">
-              <p className="mb-1 text-sm font-medium">
-                {plan.adopting.length} running app
-                {plan.adopting.length === 1 ? '' : 's'} move
-                {plan.adopting.length === 1 ? 's' : ''} into the project
+        <div className="animate-in fade-in-0 duration-200 flex min-h-0 flex-1 flex-col gap-4">
+          {/* The review scrolls in the middle when the window is short; the footer with Update never moves */}
+          <div className="-mx-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4">
+            {plan.diff.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {diffSummary(plan.diff)}
               </p>
-              <ul className="flex flex-col gap-1 text-muted-foreground">
-                {plan.adopting.map((a) => (
-                  <li key={a.app}>
-                    <code className="font-mono text-foreground">{a.app}</code>{' '}
-                    becomes <code className="font-mono">{a.to}</code>.{' '}
-                    {a.gap
-                      ? 'It restarts, so it is briefly unavailable: it keeps its data, and it moves last.'
-                      : 'It keeps running while the new one starts; nothing is interrupted.'}
-                    <KeptList keeps={a.keeps} />
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-muted-foreground">
-                Data, addresses and settings stay as they are, and the old name
-                still reaches the app from other apps. Addresses, HTTPS and
-                sign-in are set in the Networking tab, so they are not in the
-                compose file above; they are kept all the same.
-              </p>
-            </div>
-          )}
-          {plan.renameCandidates.length > 0 && (
-            <div className="rounded-md border bg-secondary/30 p-3 text-xs">
-              <p className="mb-1 text-sm font-medium">
-                {plan.renameCandidates.length === 1
-                  ? 'A service looks renamed'
-                  : 'Services look renamed'}
-              </p>
-              <ul className="flex flex-col gap-3">
-                {plan.renameCandidates.map((c) => {
-                  const keep = renameChoice[c.to] ?? true;
-                  const done = plan.renaming.find((r) => r.to === c.to);
-                  return (
-                    <li key={c.to}>
-                      <label className="flex cursor-pointer items-start gap-2">
-                        <Checkbox
-                          className="mt-0.5"
-                          checked={keep}
-                          disabled={pending}
-                          onCheckedChange={(on) =>
-                            chooseRename(c.to, on === true)
-                          }
-                        />
-                        <span>
-                          <code className="font-mono text-foreground">
-                            {c.from}
-                          </code>{' '}
-                          looks renamed to{' '}
-                          <code className="font-mono text-foreground">
-                            {c.to}
-                          </code>
-                          : keep its domains, secrets, deploy keys and history{' '}
-                          <span className="text-foreground">(recommended)</span>
-                          .{' '}
-                          <span className="text-muted-foreground">
-                            {c.reason}
+            )}
+            {plan.adopting.length > 0 && (
+              <div className="rounded-md border bg-secondary/30 p-3 text-xs">
+                <p className="mb-1 text-sm font-medium">
+                  {plan.adopting.length} running app
+                  {plan.adopting.length === 1 ? '' : 's'} move
+                  {plan.adopting.length === 1 ? 's' : ''} into the project
+                </p>
+                <ul className="flex flex-col gap-1 text-muted-foreground">
+                  {plan.adopting.map((a) => (
+                    <li key={a.app}>
+                      <code className="font-mono text-foreground">{a.app}</code>{' '}
+                      becomes <code className="font-mono">{a.to}</code>.{' '}
+                      {a.gap
+                        ? 'It restarts, so it is briefly unavailable: it keeps its data, and it moves last.'
+                        : 'It keeps running while the new one starts; nothing is interrupted.'}
+                      <KeptList keeps={a.keeps} />
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-muted-foreground">
+                  Data, addresses and settings stay as they are, and the old
+                  name still reaches the app from other apps. Addresses, HTTPS
+                  and sign-in are set in the Networking tab, so they are not in
+                  the compose file above; they are kept all the same.
+                </p>
+              </div>
+            )}
+            {plan.renameCandidates.length > 0 && (
+              <div className="rounded-md border bg-secondary/30 p-3 text-xs">
+                <p className="mb-1 text-sm font-medium">
+                  {plan.renameCandidates.length === 1
+                    ? 'A service looks renamed'
+                    : 'Services look renamed'}
+                </p>
+                <ul className="flex flex-col gap-3">
+                  {plan.renameCandidates.map((c) => {
+                    const keep = renameChoice[c.to] ?? true;
+                    const done = plan.renaming.find((r) => r.to === c.to);
+                    return (
+                      <li key={c.to}>
+                        <label className="flex cursor-pointer items-start gap-2">
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={keep}
+                            disabled={pending}
+                            onCheckedChange={(on) =>
+                              chooseRename(c.to, on === true)
+                            }
+                          />
+                          <span>
+                            <code className="font-mono text-foreground">
+                              {c.from}
+                            </code>{' '}
+                            looks renamed to{' '}
+                            <code className="font-mono text-foreground">
+                              {c.to}
+                            </code>
+                            : keep its domains, secrets, deploy keys and history{' '}
+                            <span className="text-foreground">
+                              (recommended)
+                            </span>
+                            .{' '}
+                            <span className="text-muted-foreground">
+                              {c.reason}
+                            </span>
+                          </span>
+                        </label>
+                        {keep ? (
+                          <div className="ml-6 text-muted-foreground">
+                            {done?.gap
+                              ? 'It keeps data on a volume, so it stops before the new one starts: briefly unavailable. The data stays in the project’s volumes.'
+                              : 'The new service starts beside the old one, then the old one goes.'}
+                            <KeptList keeps={done?.keeps} />
+                          </div>
+                        ) : (
+                          <p className="ml-6 text-amber-700 dark:text-amber-400">
+                            <code className="font-mono">{c.from}</code> is
+                            removed with its domains and deploy keys, and{' '}
+                            <code className="font-mono">{c.to}</code> starts as
+                            a new service with none. Data volumes are kept.
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            <ul className="divide-y rounded-md border text-sm">
+              {plan.services.map((s) => {
+                const d = plan.diff.find((x) => x.app === s.app);
+                const change = d
+                  ? d.action
+                  : plan.changes.create.includes(s.app)
+                    ? 'create'
+                    : 'update';
+                return (
+                  <li
+                    key={s.app}
+                    className="flex items-start justify-between gap-3 px-3 py-2"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2 font-medium">
+                        {s.service}
+                        <Badge variant={BADGE[change].variant}>
+                          {BADGE[change].label}
+                        </Badge>
+                        {s.public && (
+                          <Badge>
+                            <Globe className="mr-1 h-3 w-3" /> public
+                          </Badge>
+                        )}
+                      </span>
+                      <span className="block truncate font-mono text-xs text-muted-foreground">
+                        {s.image}
+                      </span>
+                      {d && d.action !== 'create' && d.reasons.length > 0 && (
+                        <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">
+                          {d.reasons.map((r) => (
+                            <li key={r} className="break-words">
+                              {r}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {d?.action === 'restart' && (
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {d.briefOutage
+                            ? 'It keeps data on a volume, so it stops before the new one starts: briefly unavailable.'
+                            : 'The new container starts before the old one stops.'}
+                        </span>
+                      )}
+                      {d && d.secretsChanged.length > 0 && (
+                        <span className="mt-1 flex items-start gap-1 text-xs text-amber-600 dark:text-amber-400">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {d.secretsChanged.join(', ')}{' '}
+                            {d.secretsChanged.length > 1 ? 'differ' : 'differs'}{' '}
+                            from what is running. If you did not mean to change{' '}
+                            {d.secretsChanged.length > 1 ? 'them' : 'it'}, go
+                            back and check the value.
                           </span>
                         </span>
-                      </label>
-                      {keep ? (
-                        <div className="ml-6 text-muted-foreground">
-                          {done?.gap
-                            ? 'It keeps data on a volume, so it stops before the new one starts: briefly unavailable. The data stays in the project’s volumes.'
-                            : 'The new service starts beside the old one, then the old one goes.'}
-                          <KeptList keeps={done?.keeps} />
-                        </div>
-                      ) : (
-                        <p className="ml-6 text-amber-700 dark:text-amber-400">
-                          <code className="font-mono">{c.from}</code> is removed
-                          with its domains and deploy keys, and{' '}
-                          <code className="font-mono">{c.to}</code> starts as a
-                          new service with none. Data volumes are kept.
-                        </p>
                       )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-          <ul className="divide-y rounded-md border text-sm">
-            {plan.services.map((s) => {
-              const d = plan.diff.find((x) => x.app === s.app);
-              const change = d
-                ? d.action
-                : plan.changes.create.includes(s.app)
-                  ? 'create'
-                  : 'update';
-              return (
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {s.volumes > 0 &&
+                        `${s.volumes} volume${s.volumes > 1 ? 's' : ''}`}
+                    </span>
+                  </li>
+                );
+              })}
+              {plan.changes.remove.map((r) => (
                 <li
-                  key={s.app}
-                  className="flex items-start justify-between gap-3 px-3 py-2"
+                  key={r}
+                  className="flex items-center justify-between px-3 py-2 text-sm text-destructive"
                 >
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 font-medium">
-                      {s.service}
-                      <Badge variant={BADGE[change].variant}>
-                        {BADGE[change].label}
-                      </Badge>
-                      {s.public && (
-                        <Badge>
-                          <Globe className="mr-1 h-3 w-3" /> public
-                        </Badge>
-                      )}
-                    </span>
-                    <span className="block truncate font-mono text-xs text-muted-foreground">
-                      {s.image}
-                    </span>
-                    {d && d.action !== 'create' && d.reasons.length > 0 && (
-                      <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">
-                        {d.reasons.map((r) => (
-                          <li key={r} className="break-words">
-                            {r}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {d?.action === 'restart' && (
-                      <span className="mt-1 block text-xs text-muted-foreground">
-                        {d.briefOutage
-                          ? 'It keeps data on a volume, so it stops before the new one starts: briefly unavailable.'
-                          : 'The new container starts before the old one stops.'}
-                      </span>
-                    )}
-                    {d && d.secretsChanged.length > 0 && (
-                      <span className="mt-1 flex items-start gap-1 text-xs text-amber-600 dark:text-amber-400">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {d.secretsChanged.join(', ')}{' '}
-                          {d.secretsChanged.length > 1 ? 'differ' : 'differs'}{' '}
-                          from what is running. If you did not mean to change{' '}
-                          {d.secretsChanged.length > 1 ? 'them' : 'it'}, go back
-                          and check the value.
-                        </span>
-                      </span>
-                    )}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {s.volumes > 0 &&
-                      `${s.volumes} volume${s.volumes > 1 ? 's' : ''}`}
-                  </span>
+                  <span className="font-mono text-xs">{r}</span>
+                  <Badge variant="destructive">removed</Badge>
                 </li>
-              );
-            })}
-            {plan.changes.remove.map((r) => (
-              <li
-                key={r}
-                className="flex items-center justify-between px-3 py-2 text-sm text-destructive"
+              ))}
+            </ul>
+            {plan.changes.remove.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Services no longer in the file are removed. Their data volumes
+                are kept.
+              </p>
+            )}
+            {plan.errors.map((e, i) => (
+              <p
+                key={i}
+                role="alert"
+                className="flex items-start gap-2 text-sm text-destructive"
               >
-                <span className="font-mono text-xs">{r}</span>
-                <Badge variant="destructive">removed</Badge>
-              </li>
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {e.service && <strong>{e.service}: </strong>}
+                  {e.message}
+                </span>
+              </p>
             ))}
-          </ul>
-          {plan.changes.remove.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              Services no longer in the file are removed. Their data volumes are
-              kept.
-            </p>
-          )}
-          {plan.errors.map((e, i) => (
-            <p
-              key={i}
-              role="alert"
-              className="flex items-start gap-2 text-sm text-destructive"
-            >
-              <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                {e.service && <strong>{e.service}: </strong>}
-                {e.message}
-              </span>
-            </p>
-          ))}
-          {plan.warnings.map((w, i) => (
-            <p
-              key={i}
-              className="flex items-start gap-2 text-xs text-muted-foreground"
-            >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-              <span>
-                {w.service && <strong>{w.service}: </strong>}
-                {w.message}
-              </span>
-            </p>
-          ))}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-between gap-2">
+            {plan.warnings.map((w, i) => (
+              <p
+                key={i}
+                className="flex items-start gap-2 text-xs text-muted-foreground"
+              >
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>
+                  {w.service && <strong>{w.service}: </strong>}
+                  {w.message}
+                </span>
+              </p>
+            ))}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {pending && <ProjectProgress project={name} />}
+          </div>
+          <div className="-mx-6 flex justify-between gap-2 border-t px-6 pt-4">
             <Button
               variant="ghost"
               onClick={() => setStep('configure')}
@@ -707,7 +716,6 @@ function Body({
                   : 'Deploy'}
             </Button>
           </div>
-          {pending && <ProjectProgress project={name} />}
         </div>
       )}
 

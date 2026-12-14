@@ -199,6 +199,8 @@ export interface StorageImage {
 }
 
 export interface StorageReport {
+  /** False until Docker has measured the volumes: their sizes are then not known yet */
+  sizesReady: boolean;
   totals: {
     imagesBytes: number;
     containers: number;

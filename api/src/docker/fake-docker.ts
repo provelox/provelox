@@ -334,7 +334,21 @@ export class FakeDocker implements DockerPort {
   }
 
   async storageFacts() {
-    return structuredClone(this.host);
+    return {
+      ...structuredClone(this.host),
+      volumes: structuredClone(this.host.volumes).map((v) => ({
+        ...v,
+        sizeBytes: undefined,
+      })),
+    };
+  }
+
+  async volumeSizes() {
+    return new Map(
+      this.host.volumes
+        .filter((v) => v.sizeBytes !== undefined)
+        .map((v) => [v.name, v.sizeBytes as number]),
+    );
   }
 
   async removeVolume(name: string) {

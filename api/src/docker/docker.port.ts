@@ -277,7 +277,7 @@ export interface DockerPort {
     onLine: (line: LogLine) => void,
     signal: AbortSignal,
   ): Promise<void>;
-  /** Everything on the host that takes disk: volumes (with sizes), containers and images */
+  /** Everything on the host that takes disk: volumes (without sizes, see volumeSizes), containers and images */
   storageFacts(): Promise<{
     volumes: VolumeFact[];
     containers: ContainerFact[];
@@ -285,6 +285,8 @@ export interface DockerPort {
   }>;
   /** The host's volumes with labels and mount points. Sizes make Docker walk every volume, so they are opt-in. */
   volumeFacts(withSizes: boolean): Promise<VolumeFact[]>;
+  /** Each volume's size by name. Docker measures every image and volume for this, which takes seconds on a busy host. */
+  volumeSizes(): Promise<Map<string, number>>;
   /** Plain removal, never forced: Docker itself refuses a volume or image that is in use */
   removeVolume(name: string): Promise<void>;
   removeImage(id: string): Promise<void>;

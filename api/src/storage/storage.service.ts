@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { AppsRepo } from '../apps/apps.repo';
 import { mountSource } from '../apps/service-spec';
@@ -15,6 +15,8 @@ import {
 } from './storage-classifier';
 
 export interface StorageReport {
+  /** False until the volume sizes have been measured: their figures are then missing, and the page should wait for them */
+  sizesReady: boolean;
   totals: { imagesBytes: number; containers: number; volumesBytes: number };
   keepVersions: number;
   volumes: VolumeReportItem[];
@@ -55,6 +57,8 @@ export interface StorageSummary {
 
 /** Sizing volumes makes Docker walk every one of them, so a reading is kept for a little while. */
 const SUMMARY_FRESH_MS = 30_000;
+/** Volume sizes are served until they are this old; a newer measure starts in the background, so no page waits for Docker */
+const SIZES_FRESH_MS = 60_000;
 const TOP = 8;
 
 const keep = z.number().int().min(0).max(50);
@@ -84,10 +88,47 @@ export class StorageService {
     return [this.cfg.TRAEFIK_IMAGE, this.cfg.PLACEHOLDER_IMAGE];
   }
 
+  private sizes: { at: number; bySize: Map<string, number> } | null = null;
+  private measuring: Promise<void> | null = null;
+  private readonly log = new Logger('Storage');
+
+  /**
+   * The last measure of the volume sizes, or null until the first one finishes. When the last is old, a new one starts
+   * in the background: Docker takes seconds to measure a host with many images, so no request waits for it.
+   */
+  private currentSizes(): Map<string, number> | null {
+    if (!this.sizes || Date.now() - this.sizes.at >= SIZES_FRESH_MS)
+      this.measure();
+    return this.sizes?.bySize ?? null;
+  }
+
+  private measure(): void {
+    if (this.measuring) return;
+    this.measuring = this.docker
+      .volumeSizes()
+      .then((bySize) => {
+        this.sizes = { at: Date.now(), bySize };
+      })
+      .catch((err) =>
+        this.log.warn(
+          `Measuring the volume sizes failed: ${err instanceof Error ? err.message : err}`,
+        ),
+      )
+      .finally(() => {
+        this.measuring = null;
+      });
+  }
+
   private async classify(keepVersions: number) {
+    const sizes = this.currentSizes();
     const facts = await this.docker.storageFacts();
+    facts.volumes = facts.volumes.map((v) => ({
+      ...v,
+      sizeBytes: sizes?.get(v.name),
+    }));
     const apps = this.appFacts();
     return {
+      sizesReady: sizes !== null,
       facts,
       volumes: classifyVolumes(facts.volumes, facts.containers, apps),
       images: classifyImages(
@@ -111,8 +152,9 @@ export class StorageService {
 
   async report(keepVersions = 1): Promise<StorageReport> {
     const k = this.parseKeep(keepVersions);
-    const { facts, volumes, images } = await this.classify(k);
+    const { sizesReady, facts, volumes, images } = await this.classify(k);
     return {
+      sizesReady,
       totals: {
         imagesBytes: facts.images.reduce((n, i) => n + i.sizeBytes, 0),
         containers: facts.containers.length,

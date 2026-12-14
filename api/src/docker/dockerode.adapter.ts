@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { Inject, Injectable } from '@nestjs/common';
 import Docker from 'dockerode';
 import { CONFIG, type Config } from '../config/config';
-import { NotFoundError, OwnershipError } from '../common/errors';
+import { ConflictError, NotFoundError, OwnershipError } from '../common/errors';
 import { LABEL_APP, LABEL_MANAGED, LABEL_PROJECT } from '../common/naming';
 import type { SwarmServiceSpec } from '../apps/service-spec';
 import type {
@@ -450,7 +450,18 @@ export class DockerodeAdapter implements DockerPort {
         `Network "${name}" does not belong to project "${project}", so it was left alone.`,
       );
     await this.docker.getNetwork(found.Id).remove();
-    return true;
+    // Swarm takes a moment to drop an overlay network: until it does, a deploy that creates one with the same name fails
+    // with "network not found". Wait for it to be gone before reporting it removed.
+    for (let i = 0; i < 40; i++) {
+      const still = (
+        await this.docker.listNetworks({ filters: { name: [name] } })
+      ).some((n) => n.Name === name);
+      if (!still) return true;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new ConflictError(
+      `Docker has not finished removing the network "${name}". Try again in a moment.`,
+    );
   }
 
   private async find(name: string) {
@@ -625,9 +636,21 @@ export class DockerodeAdapter implements DockerPort {
     }));
   }
 
+  async volumeSizes(): Promise<Map<string, number>> {
+    // df has volume sizes, which a plain volume listing does not
+    const df = (await this.docker.df()) as {
+      Volumes?: { Name: string; UsageData?: { Size?: number } }[];
+    };
+    const sizes = new Map<string, number>();
+    for (const v of df.Volumes ?? [])
+      if ((v.UsageData?.Size ?? -1) >= 0)
+        sizes.set(v.Name, v.UsageData?.Size as number);
+    return sizes;
+  }
+
   async storageFacts() {
     const [volumes, containers, images] = await Promise.all([
-      this.volumeFacts(true),
+      this.volumeFacts(false),
       this.docker.listContainers({ all: true }),
       this.docker.listImages(),
     ]);

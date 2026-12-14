@@ -78,6 +78,12 @@ export interface DeployedProject {
   warnings: PlanIssue[];
 }
 
+/**
+ * A deploy waits for each app to be updated, and an update pulls images and waits for the old container to let go of
+ * its network: it routinely takes longer than the default two minutes.
+ */
+const DEPLOY_TIMEOUT_MS = 15 * 60_000;
+
 /** Creates the project, or (update) brings an existing one in line with the file. */
 export async function deployProjectAction(
   projectName: string,
@@ -95,6 +101,7 @@ export async function deployProjectAction(
         method: update ? 'PUT' : 'POST',
         token,
         body: b,
+        timeoutMs: DEPLOY_TIMEOUT_MS,
       },
     );
     return {

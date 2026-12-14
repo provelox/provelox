@@ -87,6 +87,12 @@ export async function api<T = unknown>(
     );
   } catch (error) {
     console.error('Failed to reach the Provelox API', error);
+    // The API may still be working on a call that took longer than we waited: say so, rather than that it is down
+    if (error instanceof Error && error.name === 'TimeoutError')
+      throw new BackendError(
+        0,
+        'The Provelox API took too long to answer. The change may still be running: check the app before trying again.',
+      );
     throw new BackendError(0, 'Cannot reach the Provelox API');
   }
   if (res.status === 204) return undefined as T;

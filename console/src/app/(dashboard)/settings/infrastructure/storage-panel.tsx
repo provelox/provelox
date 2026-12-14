@@ -2,7 +2,7 @@
 
 import { HardDrive, Layers, Loader2, Package, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import {
   deleteImagesAction,
@@ -329,6 +329,14 @@ function BulkRemove({
 
 export function StoragePanel({ report: data }: { report: StorageReport }) {
   const router = useRouter();
+  // Docker measures the volumes in the background, which takes seconds on a busy host: until it has, the page asks again
+  useEffect(() => {
+    if (data.sizesReady) return;
+    const t = setTimeout(() => router.refresh(), 2000);
+    return () => clearTimeout(t);
+  }, [data.sizesReady, router]);
+  const volumeSize = (bytes?: number) =>
+    data.sizesReady ? formatBytes(bytes) : 'measuring…';
   const [pending, startTransition] = useTransition();
   const [pickedVolumes, setPickedVolumes] = useState<Set<string>>(new Set());
   const [pickedImages, setPickedImages] = useState<Set<string>>(new Set());
@@ -402,7 +410,7 @@ export function StoragePanel({ report: data }: { report: StorageReport }) {
         />
         <Stat
           label="Volumes"
-          value={formatBytes(data.totals.volumesBytes)}
+          value={volumeSize(data.totals.volumesBytes)}
           hint={`${data.volumes.length} volumes`}
         />
         <Stat
@@ -463,7 +471,7 @@ export function StoragePanel({ report: data }: { report: StorageReport }) {
                         </span>
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground">
-                        {formatBytes(v.sizeBytes)}{' '}
+                        {volumeSize(v.sizeBytes)}{' '}
                         {formatDate(v.createdAt) &&
                           `· ${formatDate(v.createdAt)}`}
                       </span>
@@ -544,7 +552,7 @@ export function StoragePanel({ report: data }: { report: StorageReport }) {
                     key={v.name}
                     title={short(v.name)}
                     detail={`${v.kind === 'unnamed-orphan' ? 'Unnamed volume' : 'Named volume'}${formatDate(v.createdAt) ? ` · created ${formatDate(v.createdAt)}` : ''}`}
-                    size={formatBytes(v.sizeBytes)}
+                    size={volumeSize(v.sizeBytes)}
                     copyValue={v.name}
                     pending={pending}
                     onPeek={async () => {

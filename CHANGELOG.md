@@ -2,6 +2,18 @@
 
 What changed in each release, newest first. Security fixes say what was wrong and who could have used it.
 
+## 0.8.2
+
+A fix release. Nothing stored changes, so no data needs copying first.
+
+### API
+- **Deleting a project no longer breaks the next deploy.** Docker drops a project's network a moment after it is removed, and a deploy started in that moment failed with "network not found". Removing the network now waits until Docker has finished.
+- **The storage page no longer waits for Docker to measure volumes.** Measuring the volume sizes walks every image and volume on the host, which took several seconds on a busy server. The page now loads at once and fills in the volume sizes when they are measured, which is then kept for a minute.
+
+### Console
+- **The update review keeps its buttons in view.** A long list of changes scrolls in the middle of the window, and Back and Update project stay at the bottom.
+- **A slow deploy is not reported as a failure.** A deploy may take up to 15 minutes. If the API is still working when the console stops waiting, the message says the change may still be running.
+
 ## 0.8.1
 
 A fix release. Nothing stored changes, so no data needs copying first.

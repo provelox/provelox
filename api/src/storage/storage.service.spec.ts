@@ -50,10 +50,30 @@ async function setup() {
       },
     ],
   };
+  // the volume sizes are measured in the background: the tests wait for them, as the page does
+  await waitForSizes(s.storage);
   return s;
 }
 
+async function waitForSizes(storage: {
+  report(k?: number): Promise<{ sizesReady: boolean }>;
+}) {
+  for (let i = 0; i < 100; i++) {
+    if ((await storage.report(1)).sizesReady) return;
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  throw new Error('the volume sizes were never measured');
+}
+
 describe('StorageService.report', () => {
+  it('answers at once, before the volume sizes are measured', async () => {
+    const s = makeStack();
+    const first = await s.storage.report(1);
+    expect(first.sizesReady).toBe(false);
+    expect(first.totals.volumesBytes).toBe(0);
+    await waitForSizes(s.storage);
+    expect((await s.storage.report(1)).sizesReady).toBe(true);
+  });
   it('classifies volumes and images with what we can prove', async () => {
     const { storage } = await setup();
     const r = await storage.report(1);
